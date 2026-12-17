@@ -1,0 +1,52 @@
+<local:ViewBase x:Class="WpfView.RecordWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:WpfView"
+        Title="{Binding Title}" Language="ru-RU" Width="690" Height="525"
+        MinWidth="580" MinHeight="395" WindowStartupLocation="CenterOwner"
+        Background="#F4F7FA" FontSize="14" FocusManager.FocusedElement="{Binding ElementName=FullName}">
+    <Window.Resources>
+        <ResourceDictionary Source="Styles.xaml"/>
+    </Window.Resources>
+    <DockPanel Margin="24,18">
+        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Heading}" Text="{Binding Title}" Margin="0,0,0,8"/>
+        <StackPanel DockPanel.Dock="Bottom">
+            <TextBlock Text="{Binding Status}" Foreground="#A12C36" TextWrapping="Wrap" Margin="0,10"
+                       MaxHeight="64" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Отмена" IsCancel="True" Command="{Binding CancelCommand}" Margin="0,0,8,0"/>
+                <Button Content="Сохранить" Style="{StaticResource Primary}" Command="{Binding SaveCommand}" IsDefault="True"/>
+            </StackPanel>
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="222"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,24,0">
+                    <Label Content="_ФИО умершего" Target="{Binding ElementName=FullName}"/>
+                    <TextBox x:Name="FullName" Text="{Binding Draft.Name, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Label Content="_Возраст, полных лет" Target="{Binding ElementName=Age}"/>
+                    <TextBox x:Name="Age" Text="{Binding Draft.Age, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Label Content="_Причина смерти" Target="{Binding ElementName=Cause}"/>
+                    <TextBox x:Name="Cause" Text="{Binding Draft.Cause, UpdateSourceTrigger=PropertyChanged}"
+                             TextWrapping="Wrap" MinHeight="70" MaxHeight="130"
+                             VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
+                    <Label Content="_Камера" Target="{Binding ElementName=Cell}"/>
+                    <ComboBox x:Name="Cell" ItemsSource="{Binding Cells}" MinHeight="36" Padding="8,5"
+                              VerticalContentAlignment="Center" SelectedItem="{Binding Draft.Cell, Mode=TwoWay}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1">
+                    <Label Content="_Дата поступления" Target="{Binding ElementName=DateInput}"/>
+                    <TextBox x:Name="DateInput" Text="{Binding DateText, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBlock Text="дд.мм.гггг" Foreground="{StaticResource Muted}" Margin="0,4,0,8" FontSize="13"/>
+                    <Viewbox Stretch="Uniform" VerticalAlignment="Top">
+                        <Calendar DisplayDate="{Binding CalendarDate, Mode=OneWay}" FirstDayOfWeek="Monday"
+                                  SelectedDate="{Binding SelectedDate, Mode=TwoWay}"/>
+                    </Viewbox>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </DockPanel>
+</local:ViewBase>
