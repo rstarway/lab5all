@@ -33,17 +33,40 @@ namespace Tests
             return card;
         }
 
+        /// <summary>Принимает готовые модели вместо окон WPF и проверяет владельца карточки.</summary>
+        /// <param name="manager">Менеджер текущего теста.</param>
+        /// <param name="showCard">Действия с подготовленной карточкой.</param>
+        /// <returns>Модель открытого журнала.</returns>
+        static RecordsViewModel StartJournal(ViewModelManager manager, Action<RecordViewModel> showCard)
+        {
+            RecordsViewModel? journal = null;
+            manager.Ready += (model, owner) =>
+            {
+                if (owner == null)
+                {
+                    journal = Assert.IsType<RecordsViewModel>(model);
+                    return;
+                }
+
+                Assert.Same(journal, owner);
+                showCard(Assert.IsType<RecordViewModel>(model));
+            };
+
+            manager.Start(_ => true);
+            Assert.NotNull(journal);
+            return journal;
+        }
+
         /// <summary>Проверяет порядок сигналов менеджера, общий экземпляр логики и запись через EF.</summary>
         [Fact]
         public void ManagersOpenPreparedCardsAndRefreshJournalOnce()
         {
             using var manager = new ViewModelManager();
-            RecordsViewModel? journal = null;
             int opened = 0;
             int updates = 0;
-            manager.RecordsReady += model => journal = model;
-            manager.RecordReady += card =>
+            var journal = StartJournal(manager, card =>
             {
+                card.CloseRequested += () => manager.Release(card);
                 opened++;
                 Assert.NotEmpty(card.Cells);
                 if (opened == 1)
@@ -63,10 +86,7 @@ namespace Tests
                 }
                 card.SaveCommand.Execute();
                 Assert.Empty(card.Status);
-            };
-
-            manager.Start(_ => true);
-            Assert.NotNull(journal);
+            });
             Assert.Empty(journal.Records);
             Assert.Equal(10, journal.Free.Count);
             journal.PropertyChanged += (_, e) =>
@@ -88,6 +108,78 @@ namespace Tests
             Assert.Empty(journal.Records);
             Assert.Empty(logic.GetAll());
             Assert.Equal(3, updates);
+        }
+
+        /// <summary>Повторный запрос возвращает тот же журнал и сохраняет введённый фильтр.</summary>
+        [Fact]
+        public void ReopeningJournalKeepsItsModel()
+        {
+            using var manager = new ViewModelManager();
+            var journals = new List<RecordsViewModel>();
+            manager.Ready += (model, owner) =>
+            {
+                Assert.Null(owner);
+                journals.Add(Assert.IsType<RecordsViewModel>(model));
+            };
+
+            manager.Start(_ => false);
+            var first = Assert.Single(journals);
+            first.Query = "травма";
+            manager.Start(_ => false);
+
+            Assert.Equal(2, journals.Count);
+            Assert.Same(first, journals[1]);
+            Assert.Equal("травма", journals[1].Query);
+        }
+
+        /// <summary>Скрытая карточка сохраняет ввод. После закрытия создаётся чистая карточка.</summary>
+        [Fact]
+        public void DraftLivesUntilCardIsClosed()
+        {
+            using var manager = new ViewModelManager();
+            var cards = new List<RecordViewModel>();
+            var journal = StartJournal(manager, cards.Add);
+
+            journal.AddCommand.Execute();
+            var first = Assert.Single(cards);
+            first.Draft.Name = "Сидоров";
+            journal.AddCommand.Execute();
+            Assert.Same(first, cards[1]);
+            Assert.Equal("Сидоров", cards[1].Draft.Name);
+
+            manager.Release(first);
+            journal.AddCommand.Execute();
+            Assert.NotSame(first, cards[2]);
+            Assert.Empty(cards[2].Draft.Name);
+            manager.Release(first);
+            journal.AddCommand.Execute();
+            Assert.Same(cards[2], cards[3]);
+            Assert.Empty(logic.GetAll());
+        }
+
+        /// <summary>Черновики разных записей не перезаписывают друг друга.</summary>
+        [Fact]
+        public void EachRecordHasItsOwnDraft()
+        {
+            logic.Add("Петров", 40, DateTime.Today, "Травма", 1);
+            logic.Add("Иванов", 50, DateTime.Today, "Инфаркт", 2);
+            using var manager = new ViewModelManager();
+            var cards = new List<RecordViewModel>();
+            var journal = StartJournal(manager, cards.Add);
+
+            journal.SelectedRecord = journal.Records[0];
+            journal.EditCommand.Execute();
+            cards[0].Draft.Age = "43";
+            journal.SelectedRecord = journal.Records[1];
+            journal.EditCommand.Execute();
+            Assert.NotSame(cards[0], cards[1]);
+            Assert.Equal("50", cards[1].Draft.Age);
+
+            journal.SelectedRecord = journal.Records[0];
+            journal.EditCommand.Execute();
+            Assert.Same(cards[0], cards[2]);
+            Assert.Equal("43", cards[2].Draft.Age);
+            Assert.Equal(40, logic.GetById(cards[0].Draft.ID).Age);
         }
 
         /// <summary>Проверяет отмену после редактирования и повторное открытие без старого ввода.</summary>
@@ -298,10 +390,9 @@ namespace Tests
         public void CancelAfterConflictRefreshesJournal()
         {
             using var manager = new ViewModelManager();
-            RecordsViewModel? journal = null;
-            manager.RecordsReady += model => journal = model;
-            manager.RecordReady += card =>
+            var journal = StartJournal(manager, card =>
             {
+                card.CloseRequested += () => manager.Release(card);
                 card.Draft.Name = "Сидоров";
                 card.Draft.Age = "25";
                 card.Draft.Cause = "Травма";
@@ -309,10 +400,8 @@ namespace Tests
                 logic.Add("Петров", 40, DateTime.Today, "Инфаркт", 3);
                 card.SaveCommand.Execute();
                 card.CancelCommand.Execute();
-            };
+            });
 
-            manager.Start(_ => true);
-            Assert.NotNull(journal);
             journal.AddCommand.Execute();
 
             Assert.Equal("Петров", Assert.Single(journal.Records).Name);

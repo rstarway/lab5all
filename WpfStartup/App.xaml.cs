@@ -1,4 +1,5 @@
 using System.Windows;
+using ViewModels;
 using WpfView;
 
 namespace WpfStartup
@@ -15,7 +16,7 @@ namespace WpfStartup
             base.OnStartup(e);
             try
             {
-                views = new ViewManager();
+                views = new ViewManager(CreateView);
                 views.Start();
             }
             catch (Exception error)
@@ -24,6 +25,19 @@ namespace WpfStartup
                     MessageBoxButton.OK, MessageBoxImage.Error);
                 Shutdown(1);
             }
+        }
+
+        /// <summary>Сопоставляет модели представления с окнами приложения.</summary>
+        /// <param name="model">Модель, для которой ещё нет открытого окна.</param>
+        /// <returns>Окно, которому менеджер назначит контекст данных.</returns>
+        static ViewBase CreateView(ViewModelBase model)
+        {
+            return model switch
+            {
+                RecordsViewModel => new RecordsWindow(),
+                RecordViewModel => new RecordWindow(),
+                _ => throw new ArgumentException("Для модели не задано окно.", nameof(model))
+            };
         }
 
         /// <summary>Освобождает зависимости после закрытия главного окна.</summary>

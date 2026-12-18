@@ -18,11 +18,8 @@ namespace ViewModels
         {
             this.logic = logic;
             SaveCommand = new DelegateCommand(Save, () => !saveBlocked);
-            CancelCommand = new DelegateCommand(() => CloseRequested?.Invoke());
+            CancelCommand = new DelegateCommand(RequestClose);
         }
-
-        /// <summary>Сообщает, что карточку можно закрыть после сохранения или отмены.</summary>
-        public event Action? CloseRequested;
 
         /// <summary>Данные текущей карточки. Изменения попадают в базу только при сохранении.</summary>
         public EditableRecordDto Draft { get; private set; } = new();
@@ -199,7 +196,7 @@ namespace ViewModels
                 SaveCommand.RaiseCanExecuteChanged();
             }
 
-            CloseRequested?.Invoke();
+            RequestClose();
         }
     }
 }

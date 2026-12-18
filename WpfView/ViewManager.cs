@@ -4,17 +4,19 @@ using ViewModels;
 
 namespace WpfView
 {
-    /// <summary>Открывает окна по сигналам готовности соответствующих моделей представления.</summary>
+    /// <summary>Показывает окна по сигналам готовности моделей представления.</summary>
     public sealed class ViewManager : IDisposable
     {
         readonly ViewModelManager models = new();
-        RecordsWindow? journal;
+        readonly Func<ViewModelBase, ViewBase> createView;
+        readonly Dictionary<ViewModelBase, ViewBase> views = new();
 
-        /// <summary>Подписывается на события до загрузки журнала.</summary>
-        public ViewManager()
+        /// <summary>Подписывается на общий сигнал готовности до загрузки журнала.</summary>
+        /// <param name="createView">Создаёт окно для модели при первом обращении.</param>
+        public ViewManager(Func<ViewModelBase, ViewBase> createView)
         {
-            models.RecordsReady += ShowJournal;
-            models.RecordReady += ShowCard;
+            this.createView = createView;
+            models.Ready += ShowView;
         }
 
         /// <summary>Запускает подготовку данных главного окна.</summary>
@@ -23,30 +25,51 @@ namespace WpfView
             models.Start(ConfirmDelete);
         }
 
-        /// <summary>Назначает журнал главным окном приложения.</summary>
-        /// <param name="model">Модель с загруженным журналом и списками камер.</param>
-        void ShowJournal(RecordsViewModel model)
+        /// <summary>Находит окно по модели. Скрытое окно сохраняет свои привязки до закрытия.</summary>
+        /// <param name="model">Подготовленная модель представления.</param>
+        /// <returns>Существующее окно или вновь созданное с установленным контекстом данных.</returns>
+        ViewBase GetView(ViewModelBase model)
         {
-            journal = new RecordsWindow();
-            journal.Bind(model);
-            Application.Current.MainWindow = journal;
-            journal.Show();
+            if (views.TryGetValue(model, out var view))
+                return view;
+
+            view = createView(model);
+            view.Bind(model);
+            views.Add(model, view);
+            model.CloseRequested += view.Close;
+            view.Closed += (_, _) =>
+            {
+                model.CloseRequested -= view.Close;
+                views.Remove(model);
+                models.Release(model);
+            };
+            return view;
         }
 
-        /// <summary>Открывает карточку модально, чтобы до её закрытия нельзя было сменить запись.</summary>
-        /// <param name="model">Модель текущей карточки.</param>
-        void ShowCard(RecordViewModel model)
+        /// <summary>Возвращает фокус открытому окну или показывает его, если оно скрыто.</summary>
+        /// <param name="model">Модель открываемого окна.</param>
+        /// <param name="owner">Модель владельца диалога или null для главного окна.</param>
+        void ShowView(ViewModelBase model, ViewModelBase? owner)
         {
-            var card = new RecordWindow { Owner = journal };
-            card.Bind(model);
-            model.CloseRequested += card.Close;
-            try
+            var view = GetView(model);
+            if (view.WindowState == WindowState.Minimized)
+                view.WindowState = WindowState.Normal;
+
+            if (view.IsVisible)
             {
-                card.ShowDialog();
+                view.Activate();
+                return;
             }
-            finally
+
+            if (owner == null)
             {
-                model.CloseRequested -= card.Close;
+                Application.Current.MainWindow = view;
+                view.Show();
+            }
+            else
+            {
+                view.Owner = views[owner];
+                view.ShowDialog();
             }
         }
 
@@ -56,16 +79,18 @@ namespace WpfView
         bool ConfirmDelete(EditableRecordDto record)
         {
             string name = record.Name.Length > 100 ? record.Name[..100] + "…" : record.Name;
-            return MessageBox.Show(journal, $"Удалить запись № {record.ID} ({name})?",
+            return MessageBox.Show(Application.Current.MainWindow, $"Удалить запись № {record.ID} ({name})?",
                 "Удаление записи", MessageBoxButton.YesNo, MessageBoxImage.Question,
                 MessageBoxResult.No) == MessageBoxResult.Yes;
         }
 
-        /// <summary>Отключает обработчики окон и освобождает модели представления.</summary>
+        /// <summary>Отключает обработчики оставшихся окон и освобождает модели представления.</summary>
         public void Dispose()
         {
-            models.RecordsReady -= ShowJournal;
-            models.RecordReady -= ShowCard;
+            models.Ready -= ShowView;
+            foreach (var pair in views)
+                pair.Key.CloseRequested -= pair.Value.Close;
+            views.Clear();
             models.Dispose();
         }
     }

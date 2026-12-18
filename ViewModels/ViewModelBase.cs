@@ -7,6 +7,15 @@ namespace ViewModels
     {
         string status = "";
 
+        /// <summary>Сообщает менеджеру, что связанное окно можно закрыть.</summary>
+        public event Action? CloseRequested;
+
+        /// <summary>Запрашивает закрытие окна после завершения работы с данными.</summary>
+        protected void RequestClose()
+        {
+            CloseRequested?.Invoke();
+        }
+
         /// <summary>Результат последней операции или причина, по которой она не выполнена.</summary>
         public string Status
         {

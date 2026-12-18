@@ -4,48 +4,71 @@ using Shared;
 
 namespace ViewModels
 {
-    /// <summary>Связывает журнал и карточку с одним экземпляром бизнес-логики.</summary>
+    /// <summary>Связывает журнал и карточки с одним экземпляром бизнес-логики.</summary>
     public sealed class ViewModelManager : IDisposable
     {
         readonly IKernel kernel = new StandardKernel(new SimpleConfigModule());
+        readonly Dictionary<int, RecordViewModel> cards = new();
         RecordsViewModel? records;
 
-        /// <summary>Передаёт подготовленную модель главного окна.</summary>
-        public event Action<RecordsViewModel>? RecordsReady;
+        /// <summary>Передаёт готовую модель и модель её владельца. У журнала владельца нет.</summary>
+        public event Action<ViewModelBase, ViewModelBase?>? Ready;
 
-        /// <summary>Передаёт подготовленную модель карточки.</summary>
-        public event Action<RecordViewModel>? RecordReady;
-
-        /// <summary>Создаёт журнал после подключения обработчиков готовности.</summary>
+        /// <summary>Готовит журнал при первом обращении и возвращает его при повторном.</summary>
         /// <param name="confirmDelete">Функция подтверждения удаления, предоставленная представлением.</param>
         public void Start(Func<EditableRecordDto, bool> confirmDelete)
         {
             if (records != null)
-                throw new InvalidOperationException("Журнал уже открыт.");
+            {
+                Ready?.Invoke(records, null);
+                return;
+            }
 
             records = new RecordsViewModel(kernel.Get<ILogic>(), confirmDelete);
             records.RecordRequested += OpenRecord;
-            records.Initialize(() => RecordsReady?.Invoke(records));
+            records.Initialize(() => Ready?.Invoke(records, null));
         }
 
-        /// <summary>Готовит новую карточку для каждого запроса из журнала.</summary>
-        /// <param name="id">Идентификатор существующей записи или ноль для новой.</param>
+        /// <summary>Сохраняет черновик, пока пользователь не закрыл его карточку.</summary>
+        /// <param name="id">Идентификатор записи или ноль для нового поступления.</param>
         void OpenRecord(int id)
         {
             if (records == null)
                 return;
 
-            var card = new RecordViewModel(kernel.Get<ILogic>());
             try
             {
-                card.Initialize(id, () => RecordReady?.Invoke(card));
-                if (card.NeedsRefresh)
+                if (cards.TryGetValue(id, out var card))
+                {
+                    Ready?.Invoke(card, records);
+                }
+                else
+                {
+                    card = new RecordViewModel(kernel.Get<ILogic>());
+                    card.Initialize(id, () =>
+                    {
+                        cards.Add(id, card);
+                        Ready?.Invoke(card, records);
+                    });
+                }
+
+                if (card.NeedsRefresh && !cards.ContainsKey(id))
                     records.Reload(card.SaveCommand.CanExecute() ? null : card.Status);
             }
             catch (Exception error)
             {
+                cards.Remove(id);
                 records.Reload("Не удалось открыть карточку. " + error.GetBaseException().Message);
             }
+        }
+
+        /// <summary>После закрытия карточки освобождает её черновик для следующего открытия.</summary>
+        /// <param name="model">Модель закрытого окна.</param>
+        public void Release(ViewModelBase model)
+        {
+            if (model is RecordViewModel card &&
+                cards.TryGetValue(card.Draft.ID, out var current) && current == card)
+                cards.Remove(card.Draft.ID);
         }
 
         /// <summary>Отписывает журнал от событий и освобождает контейнер зависимостей.</summary>
@@ -56,6 +79,7 @@ namespace ViewModels
                 records.RecordRequested -= OpenRecord;
                 records.Dispose();
             }
+            cards.Clear();
             kernel.Dispose();
         }
     }
